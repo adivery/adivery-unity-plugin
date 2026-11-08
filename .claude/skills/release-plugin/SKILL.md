@@ -161,7 +161,7 @@ tar -xzf "$PACKAGE" -C "$WORKDIR/verify"
 PACKAGED_PATHS=$(for d in "$WORKDIR"/verify/*/; do
   [ -f "$d/pathname" ] && cat "$d/pathname"
 done | sort)
-EXPECTED_PATHS=$(find source/plugin/Assets/Adivery -type f -name "*.cs" | sed 's#source/plugin/#Assets/#' | sort)
+EXPECTED_PATHS=$(find source/plugin/Assets/Adivery -type f -name "*.cs" | sed 's#^source/plugin/##' | sort)
 echo "$PACKAGED_PATHS"
 diff <(echo "$PACKAGED_PATHS" | grep '\.cs$') <(echo "$EXPECTED_PATHS") \
   && echo "Package contents match Assets/Adivery — OK" \

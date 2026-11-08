@@ -10,7 +10,7 @@ description: >-
   refreshes the standalone rolling sample-latest release; release-plugin
   already builds and attaches the sample APK to every numbered vX.Y.Z
   release by itself. Flow: preflight checks →
-  batchmode build → publish the APK
+  batchmode build → the user tries it on a real device → publish the APK
   (create a DRAFT release first if one doesn't exist yet, prompting before
   publishing; otherwise just update the asset on the existing sample
   release).
@@ -43,6 +43,8 @@ from player builds and from the exported unitypackage)
 - **Human gate before a new release goes from draft → published.** Only
   applies the first time (see Phase 2) — once the sample's release exists,
   later runs just update its asset in place, no repeat confirmation needed.
+- **Every run tests the APK on a real device first** (Phase 1b), even when
+  it only updates the existing release's asset.
 - If any STOP condition below is hit, halt and report — do not work around it.
 
 ## STOP conditions (halt and report before doing anything)
@@ -64,6 +66,8 @@ from player builds and from the exported unitypackage)
   activates it was off). Don't flip it as part of this skill — report
   it and stop.
 - The batchmode build exits non-zero, or no APK ends up at the expected path.
+- No real device is connected for Phase 1b, the sample crashes on it, or
+  the user doesn't confirm it works.
 - `gh auth status` fails.
 - `git status --short` shows uncommitted changes unrelated to this skill's
   own build artifacts — surface them and ask before continuing (never
@@ -141,6 +145,35 @@ echo "exit: $?"   # STOP if non-zero — tail "$LOG" and report the failure
 
 ls -la "$APK"      # STOP if missing/zero bytes
 ```
+
+## Phase 1b — Run it on a real device (mandatory gate)
+
+Install the exact APK from Phase 1, the one that gets published, and have
+the user try it:
+
+```bash
+adb devices -l     # STOP if no device is listed: ask the user to connect one. Never skip this gate.
+adb install -r "$APK"
+adb shell dumpsys window | grep -E "isKeyguardShowing"   # must be false
+adb logcat -c
+adb shell am start -W -n com.adivery.unitysample/com.unity3d.player.UnityPlayerGameActivity
+```
+
+Ask the user to tap through each format the sample offers, native
+included, and watch the log meanwhile:
+
+```bash
+adb logcat -d -s Unity:V    # the sample's Debug.Log lines: "start called", "<Format> loaded", errors
+adb logcat -d -b crash      # must be empty: a FATAL EXCEPTION is a STOP
+```
+
+**Wait for the user's explicit "it works, continue"** before Phase 2.
+
+- **Wireless ADB:** the batchmode build restarts the adb server, so a
+  wireless device drops for a few seconds after Phase 1. Wait for
+  `adb devices` to list it again before giving up.
+- **Locked phone:** the app pauses before `Start()`. Wake it with
+  `adb shell input keyevent KEYCODE_WAKEUP` and ask the user to unlock.
 
 ## Phase 2 — Publish to GitHub
 

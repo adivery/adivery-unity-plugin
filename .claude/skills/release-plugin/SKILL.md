@@ -11,8 +11,9 @@ description: >-
   release-sample). Every run creates a brand-new numbered release (never a
   rolling/mutable tag), so it always drafts first and asks before
   publishing. Flow: preflight checks → batchmode package export → verify
-  package contents → batchmode sample APK build → publish both as a draft
-  release → human confirms → publish.
+  package contents → batchmode sample APK build → the user tries the sample
+  on a real device → publish both as a draft release → human confirms →
+  publish.
 ---
 
 # Release the plugin package
@@ -68,6 +69,8 @@ anywhere in this repo — don't copy that path into this skill.
   `useCustomLauncherGradleManifest: 1` (Custom Launcher Gradle Template
   off, so the APK would silently miss the real SDK). Report; don't fix here.
 - The sample APK build exits non-zero or produces a missing/empty APK.
+- No real device is connected for Phase 1c, the sample crashes on it, or
+  the user doesn't confirm it works.
 - `source/plugin/Assets/Plugins/Android/launcherTemplate.gradle` doesn't
   contain a `com.adivery:sdk:X.Y.Z` line to extract the version from.
 - The release tag `vX.Y.Z` (derived from that version) already exists **and
@@ -182,6 +185,37 @@ echo "exit: $?"   # STOP if non-zero — tail "$WORKDIR/build.log" and report
 
 ls -la "$APK"      # STOP if missing/zero bytes
 ```
+
+## Phase 1c — Run the sample on a real device (mandatory gate)
+
+Install the exact APK from Phase 1b, the one that gets attached, and have
+the user try it before anything is drafted:
+
+```bash
+adb devices -l     # STOP if no device is listed: ask the user to connect one. Never skip this gate.
+adb install -r "$APK"
+adb shell dumpsys window | grep -E "isKeyguardShowing"   # must be false
+adb logcat -c
+adb shell am start -W -n com.adivery.unitysample/com.unity3d.player.UnityPlayerGameActivity
+```
+
+Ask the user to tap through each format the sample offers, native
+included, and watch the log meanwhile:
+
+```bash
+adb logcat -d -s Unity:V    # the sample's Debug.Log lines: "start called", "<Format> loaded", errors
+adb logcat -d -b crash      # must be empty: a FATAL EXCEPTION is a STOP
+```
+
+**Wait for the user's explicit "it works, continue"** before Phase 2.
+
+- **Wireless ADB:** the batchmode build restarts the adb server, so a
+  wireless device drops for a few seconds after Phase 1b. Wait for
+  `adb devices` to list it again before giving up.
+- **Locked phone:** the app pauses before `Start()`. Wake it with
+  `adb shell input keyevent KEYCODE_WAKEUP` and ask the user to unlock.
+- `new-plugin-version`'s "4c. Device run" lists what looks like a failure
+  but isn't (batched callbacks, no SDK logging in release builds).
 
 ## Phase 2 — Publish to GitHub
 
